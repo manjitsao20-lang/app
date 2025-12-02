@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Battery, BatteryCharging, Calendar, Users, Zap, Check, RotateCcw, Plus, X, Search, Phone, ArrowRight, ArrowLeft, Upload, FileSpreadsheet, Settings, AlertTriangle, LayoutGrid, Home, CheckCircle2, Circle, Trash2, PlusSquare, Palette, UserPlus, Filter, Wand2, RefreshCw, ArrowDownToLine } from 'lucide-react';
+import { Battery, BatteryCharging, Calendar, Users, Zap, Check, RotateCcw, Plus, X, Search, Phone, ArrowRight, ArrowLeft, Upload, FileSpreadsheet, Settings, AlertTriangle, LayoutGrid, Home, CheckCircle2, Circle, Trash2, PlusSquare, Palette, UserPlus, Filter, Wand2, RefreshCw, ArrowDownToLine, MapPin, Edit3, Download, Save, FileJson } from 'lucide-react';
 
 // --- Types ---
 
@@ -20,10 +20,9 @@ interface Customer {
   lastTransaction?: string; // ISO Date string
 }
 
-// --- Mock Data ---
+// --- Constants ---
 
-const MARKETS = ['Sunday', 'Wednesday', 'Friday', 'Daily'];
-const BATTERY_COUNT = 1000;
+const DEFAULT_MARKETS = ['Sunday', 'Wednesday', 'Friday', 'Daily'];
 
 const COLORS = [
   { name: 'Standard (Black)', value: '#171717' },
@@ -69,7 +68,8 @@ const App = () => {
   
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [batteries, setBatteries] = useState<BatteryItem[]>([]);
-  const [selectedMarket, setSelectedMarket] = useState<string>(MARKETS[0]);
+  const [markets, setMarkets] = useState<string[]>(DEFAULT_MARKETS);
+  const [selectedMarket, setSelectedMarket] = useState<string>('');
   
   // Interaction State
   const [interactingCustomer, setInteractingCustomer] = useState<Customer | null>(null);
@@ -79,44 +79,68 @@ const App = () => {
   useEffect(() => {
     const savedCustomers = localStorage.getItem('battery_customers_v6');
     const savedBatteries = localStorage.getItem('battery_inventory_v6');
+    const savedMarkets = localStorage.getItem('battery_markets_v1');
+
+    if (savedMarkets) {
+        const m = JSON.parse(savedMarkets);
+        setMarkets(m);
+        setSelectedMarket(m[0] || 'Daily');
+    } else {
+        setSelectedMarket(DEFAULT_MARKETS[0]);
+    }
 
     if (savedCustomers) {
       setCustomers(JSON.parse(savedCustomers));
     } else {
-      // Default empty or minimal mock
-      const c: Customer[] = Array.from({ length: 50 }, (_, i) => ({
-        serialNo: (i + 1).toString(),
-        name: `Shop ${i + 1}`,
-        market: MARKETS[0],
-        currentBatteryIds: [],
-      }));
-      setCustomers(c);
+      setCustomers([]);
     }
 
     if (savedBatteries) {
       setBatteries(JSON.parse(savedBatteries));
     } else {
-      // Generate 1000 batteries
-      const b: BatteryItem[] = Array.from({ length: BATTERY_COUNT }, (_, i) => ({
-        id: (i + 1).toString(),
-        status: 'available',
-        assignedTo: null,
-        color: '#171717'
-      }));
-      setBatteries(b);
+      setBatteries([]);
     }
   }, []);
 
   useEffect(() => {
-    if (customers.length > 0) localStorage.setItem('battery_customers_v6', JSON.stringify(customers));
+    localStorage.setItem('battery_customers_v6', JSON.stringify(customers));
   }, [customers]);
 
   useEffect(() => {
-     // Always save batteries, even if empty, to ensure deletes persist
-     if (batteries) localStorage.setItem('battery_inventory_v6', JSON.stringify(batteries));
+     localStorage.setItem('battery_inventory_v6', JSON.stringify(batteries));
   }, [batteries]);
 
+  useEffect(() => {
+      localStorage.setItem('battery_markets_v1', JSON.stringify(markets));
+  }, [markets]);
+
   // --- Logic ---
+
+  const handleAddMarket = (name: string) => {
+      const trimmed = name.trim();
+      if (!trimmed) return;
+      if (markets.some(m => m.toLowerCase() === trimmed.toLowerCase())) {
+          alert("Market already exists!");
+          return;
+      }
+      setMarkets(prev => [...prev, trimmed]);
+  };
+
+  const handleRemoveMarketDefinition = (name: string) => {
+      // Check if any customer is using this market
+      const inUse = customers.some(c => c.market === name);
+      if (inUse) {
+          alert(`Cannot delete market "${name}" because it contains customers. Delete the customers first.`);
+          return;
+      }
+      if (!confirm(`Delete market definition "${name}"?`)) return;
+      
+      const newMarkets = markets.filter(m => m !== name);
+      setMarkets(newMarkets);
+      if (selectedMarket === name) {
+          setSelectedMarket(newMarkets[0] || '');
+      }
+  };
   
   const handleGiveMultiple = (batteryIds: string[]) => {
     if (!interactingCustomer) return;
@@ -182,6 +206,17 @@ const App = () => {
     
     setCustomers(newCustomers);
     alert(`Imported ${importedCustomers.length} customers successfully.`);
+  };
+
+  const handleFullRestore = (data: any) => {
+      try {
+          if (data.customers) setCustomers(data.customers);
+          if (data.batteries) setBatteries(data.batteries);
+          if (data.markets) setMarkets(data.markets);
+          alert("System restored successfully!");
+      } catch (e) {
+          alert("Invalid backup file.");
+      }
   };
 
   const handleAddCustomer = (newCustomer: Customer) => {
@@ -348,11 +383,16 @@ const App = () => {
         currentBatteryIds: c.currentBatteryIds.filter(bid => !deleteSet.has(bid.trim().toLowerCase()))
       }));
       setCustomers(nextCustomers);
-  };
+    };
 
   const navigateToMarket = (mode: 'give' | 'return') => {
     setOperationMode(mode);
     setActiveView('market');
+  };
+
+  const promptAddMarket = () => {
+    const name = window.prompt("Enter new Market Name:");
+    if (name) handleAddMarket(name);
   };
 
   // --- Render ---
@@ -384,7 +424,7 @@ const App = () => {
 
         {/* Global Market Selector */}
         <div className="flex gap-2 overflow-x-auto hide-scrollbar">
-            {MARKETS.map(m => (
+            {markets.map(m => (
             <button
                 key={m}
                 onClick={() => setSelectedMarket(m)}
@@ -397,6 +437,13 @@ const App = () => {
                 {m}
             </button>
             ))}
+            {/* Quick Add Market Button */}
+            <button 
+                onClick={promptAddMarket}
+                className="whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-bold uppercase bg-neutral-800 text-neutral-400 border border-neutral-700 active:bg-neutral-700"
+            >
+                +
+            </button>
         </div>
       </div>
 
@@ -418,6 +465,7 @@ const App = () => {
         {activeView === 'market' && (
           <MarketStreetView 
             customers={customers}
+            markets={markets}
             selectedMarket={selectedMarket}
             operationMode={operationMode}
             setOperationMode={setOperationMode}
@@ -439,10 +487,15 @@ const App = () => {
         {activeView === 'customers' && (
           <CustomerManagerView 
              customers={customers}
+             markets={markets}
+             batteries={batteries}
              onImport={handleImport} 
              onAdd={handleAddCustomer}
              onDeleteCustomer={handleDeleteCustomer}
              onDeleteMarket={handleDeleteMarketCustomers}
+             onAddMarket={handleAddMarket}
+             onRemoveMarketDef={handleRemoveMarketDefinition}
+             onFullRestore={handleFullRestore}
           />
         )}
       </div>
@@ -630,6 +683,14 @@ const InventoryView = ({ batteries, customers, onBulkAdd, onBulkColorUpdate, onB
 
             {/* Grid */}
             <div className={`flex-1 overflow-y-auto p-2 ${isDeleteMode ? 'bg-red-950/10' : ''}`}>
+                {visibleBatteries.length === 0 && (
+                    <div className="flex flex-col items-center justify-center h-full text-neutral-500 p-8 text-center opacity-60">
+                        <Battery size={48} className="mb-4 text-neutral-700"/>
+                        <p className="text-sm font-bold">No batteries found.</p>
+                        <p className="text-xs">Tap the Settings icon to add inventory.</p>
+                    </div>
+                )}
+
                 <div className="grid grid-cols-8 gap-1 pb-24">
                     {visibleBatteries.map((b: BatteryItem) => {
                          let bgClass = "bg-neutral-900 border-neutral-800";
@@ -826,7 +887,7 @@ const BulkManageForm = ({ onAdd, onColorUpdate, onDelete }: any) => {
 
 // --- View: Street View ---
 
-const MarketStreetView = ({ customers, selectedMarket, operationMode, setOperationMode, onSelectCustomer }: any) => {
+const MarketStreetView = ({ customers, markets, selectedMarket, operationMode, setOperationMode, onSelectCustomer }: any) => {
   const marketCustomers = useMemo(() => {
     return customers
       .filter((c: Customer) => c.market.toLowerCase().includes(selectedMarket.toLowerCase()) || c.market === 'Daily')
@@ -859,6 +920,13 @@ const MarketStreetView = ({ customers, selectedMarket, operationMode, setOperati
       </div>
 
       <div className="flex-1 overflow-y-auto pb-20 bg-black">
+        {marketCustomers.length === 0 && (
+            <div className="flex flex-col items-center justify-center h-48 text-neutral-500 opacity-60">
+                 <p className="text-sm font-bold">No customers in this market.</p>
+                 <p className="text-xs">Add them in the Customers tab.</p>
+            </div>
+        )}
+
         {marketCustomers.map((c: Customer) => {
           const batteryCount = c.currentBatteryIds ? c.currentBatteryIds.length : 0;
           const hasBattery = batteryCount > 0;
@@ -910,7 +978,7 @@ const MarketStreetView = ({ customers, selectedMarket, operationMode, setOperati
             </div>
           );
         })}
-        <div className="h-40 flex items-center justify-center text-neutral-800 text-xs uppercase font-bold tracking-widest">End of List</div>
+        {marketCustomers.length > 0 && <div className="h-40 flex items-center justify-center text-neutral-800 text-xs uppercase font-bold tracking-widest">End of List</div>}
       </div>
     </div>
   );
@@ -1118,24 +1186,30 @@ const ReturnConfirmOverlay = ({ customer, onConfirm, onClose }: any) => {
   );
 };
 
-// --- View: Customer Manager (Tabs: Manage, Add, Import) ---
+// --- View: Customer Manager (Tabs: Manage, Add, Import, Markets) ---
 
-const CustomerManagerView = ({ customers, onImport, onAdd, onDeleteCustomer, onDeleteMarket }: any) => {
-  const [tab, setTab] = useState<'manage' | 'add' | 'import'>('manage');
+const CustomerManagerView = ({ customers, markets, batteries, onImport, onAdd, onDeleteCustomer, onDeleteMarket, onAddMarket, onRemoveMarketDef, onFullRestore }: any) => {
+  const [tab, setTab] = useState<'manage' | 'add' | 'import' | 'markets' | 'backup'>('manage');
   const [autoShift, setAutoShift] = useState(false); // Local preference for this session
 
   return (
       <div className="flex flex-col h-full bg-black">
           {/* Tabs */}
-          <div className="flex p-2 gap-2 bg-neutral-900 border-b border-neutral-800">
-              <button onClick={() => setTab('manage')} className={`flex-1 py-3 rounded-lg text-xs font-bold uppercase flex items-center justify-center gap-2 ${tab === 'manage' ? 'bg-neutral-700 text-white' : 'text-neutral-500'}`}>
+          <div className="flex p-2 gap-2 bg-neutral-900 border-b border-neutral-800 overflow-x-auto hide-scrollbar">
+              <button onClick={() => setTab('manage')} className={`flex-1 py-3 rounded-lg text-xs font-bold uppercase flex items-center justify-center gap-2 min-w-[100px] ${tab === 'manage' ? 'bg-neutral-700 text-white' : 'text-neutral-500'}`}>
                   <Users size={16}/> Manage
               </button>
-              <button onClick={() => setTab('add')} className={`flex-1 py-3 rounded-lg text-xs font-bold uppercase flex items-center justify-center gap-2 ${tab === 'add' ? 'bg-blue-900/30 text-blue-400' : 'text-neutral-500'}`}>
+              <button onClick={() => setTab('add')} className={`flex-1 py-3 rounded-lg text-xs font-bold uppercase flex items-center justify-center gap-2 min-w-[100px] ${tab === 'add' ? 'bg-blue-900/30 text-blue-400' : 'text-neutral-500'}`}>
                   <UserPlus size={16}/> Add New
               </button>
-              <button onClick={() => setTab('import')} className={`flex-1 py-3 rounded-lg text-xs font-bold uppercase flex items-center justify-center gap-2 ${tab === 'import' ? 'bg-neutral-800 text-neutral-300' : 'text-neutral-500'}`}>
+              <button onClick={() => setTab('import')} className={`flex-1 py-3 rounded-lg text-xs font-bold uppercase flex items-center justify-center gap-2 min-w-[100px] ${tab === 'import' ? 'bg-neutral-800 text-neutral-300' : 'text-neutral-500'}`}>
                   <FileSpreadsheet size={16}/> Import
+              </button>
+              <button onClick={() => setTab('markets')} className={`flex-1 py-3 rounded-lg text-xs font-bold uppercase flex items-center justify-center gap-2 min-w-[100px] ${tab === 'markets' ? 'bg-neutral-800 text-yellow-500' : 'text-neutral-500'}`}>
+                  <MapPin size={16}/> Markets
+              </button>
+              <button onClick={() => setTab('backup')} className={`flex-1 py-3 rounded-lg text-xs font-bold uppercase flex items-center justify-center gap-2 min-w-[100px] ${tab === 'backup' ? 'bg-neutral-800 text-green-500' : 'text-neutral-500'}`}>
+                  <Save size={16}/> System
               </button>
           </div>
 
@@ -1163,6 +1237,7 @@ const CustomerManagerView = ({ customers, onImport, onAdd, onDeleteCustomer, onD
 
                      <MarketGroupedList 
                         customers={customers} 
+                        markets={markets}
                         onDeleteCustomer={(serial: string) => onDeleteCustomer(serial, autoShift)} 
                         onDeleteMarket={onDeleteMarket} 
                     />
@@ -1172,34 +1247,166 @@ const CustomerManagerView = ({ customers, onImport, onAdd, onDeleteCustomer, onD
                   <AddCustomerForm 
                       onAdd={onAdd} 
                       existingCustomers={customers} 
+                      markets={markets}
                       onSuccess={() => setTab('manage')}
+                      onQuickAddMarket={onAddMarket}
                   />
               )}
               {tab === 'import' && (
                   <ImportForm onImport={onImport} />
+              )}
+              {tab === 'markets' && (
+                  <MarketManager 
+                      markets={markets}
+                      onAdd={onAddMarket}
+                      onRemove={onRemoveMarketDef}
+                  />
+              )}
+              {tab === 'backup' && (
+                  <BackupManager 
+                      data={{customers, batteries, markets}}
+                      onRestore={onFullRestore}
+                  />
               )}
           </div>
       </div>
   )
 }
 
-const MarketGroupedList = ({ customers, onDeleteCustomer, onDeleteMarket }: any) => {
-    // Group by market
+const BackupManager = ({ data, onRestore }: any) => {
+    const handleDownload = () => {
+        const json = JSON.stringify(data, null, 2);
+        const blob = new Blob([json], { type: 'application/json' });
+        const href = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = href;
+        link.download = `battery-manager-backup-${new Date().toISOString().slice(0,10)}.json`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+    };
+
+    const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+            try {
+                const parsed = JSON.parse(ev.target?.result as string);
+                if (confirm("This will overwrite all current data with the backup. Continue?")) {
+                    onRestore(parsed);
+                }
+            } catch (err) {
+                alert("Failed to parse backup file");
+            }
+        };
+        reader.readAsText(file);
+    };
+
+    return (
+        <div className="flex flex-col gap-4">
+             <div className="bg-neutral-900 border border-neutral-800 rounded-xl p-5">
+                 <h3 className="text-lg font-bold text-white mb-2 flex items-center gap-2"><Download size={20}/> Export System Data</h3>
+                 <p className="text-xs text-neutral-500 mb-4">
+                     Save a full backup of your customers, batteries, and market settings. Share this file with partners to sync data.
+                 </p>
+                 <button 
+                    onClick={handleDownload}
+                    className="w-full bg-blue-600 text-white font-bold py-3 rounded-xl flex items-center justify-center gap-2"
+                 >
+                     Download Backup File
+                 </button>
+             </div>
+
+             <div className="bg-neutral-900 border border-neutral-800 rounded-xl p-5">
+                 <h3 className="text-lg font-bold text-white mb-2 flex items-center gap-2"><Upload size={20}/> Restore System Data</h3>
+                 <p className="text-xs text-neutral-500 mb-4">
+                     Upload a backup file to restore your system. 
+                     <span className="text-red-400 font-bold"> Warning: This will replace all current data.</span>
+                 </p>
+                 <label className="w-full bg-neutral-800 text-white font-bold py-3 rounded-xl flex items-center justify-center gap-2 cursor-pointer border border-neutral-700 hover:bg-neutral-700">
+                     <FileJson size={20} />
+                     Select Backup File
+                     <input type="file" accept=".json" onChange={handleFileChange} className="hidden" />
+                 </label>
+             </div>
+        </div>
+    )
+}
+
+const MarketManager = ({ markets, onAdd, onRemove }: any) => {
+    const [newMarket, setNewMarket] = useState('');
+    
+    return (
+        <div className="flex flex-col gap-4">
+            <div className="bg-neutral-900 p-4 rounded-xl border border-neutral-800">
+                <label className="text-neutral-500 text-xs font-bold uppercase mb-2 block">Add New Market</label>
+                <div className="flex gap-2">
+                    <input 
+                        type="text" 
+                        value={newMarket} 
+                        onChange={e => setNewMarket(e.target.value)}
+                        placeholder="e.g. Monday Market"
+                        className="flex-1 bg-black border border-neutral-700 rounded-lg p-3 text-white focus:border-blue-500 outline-none"
+                    />
+                    <button 
+                        onClick={() => {
+                            if(newMarket.trim()) {
+                                onAdd(newMarket.trim());
+                                setNewMarket('');
+                            }
+                        }}
+                        className="bg-blue-600 text-white font-bold px-4 rounded-lg flex items-center justify-center"
+                    >
+                        <Plus size={24} />
+                    </button>
+                </div>
+            </div>
+
+            <div className="bg-neutral-900 p-4 rounded-xl border border-neutral-800">
+                <h3 className="font-bold text-white mb-4">Existing Markets</h3>
+                <div className="flex flex-col gap-2">
+                    {markets.map((m: string) => (
+                        <div key={m} className="flex justify-between items-center p-3 bg-black rounded-lg border border-neutral-800">
+                            <span className="font-bold text-neutral-300">{m}</span>
+                            <button 
+                                onClick={() => onRemove(m)}
+                                className="p-2 text-neutral-600 hover:text-red-500 transition-colors"
+                            >
+                                <Trash2 size={18} />
+                            </button>
+                        </div>
+                    ))}
+                </div>
+            </div>
+        </div>
+    )
+}
+
+const MarketGroupedList = ({ customers, markets, onDeleteCustomer, onDeleteMarket }: any) => {
+    // Group by market based on available markets
     const grouped = useMemo(() => {
         const g: Record<string, Customer[]> = {};
-        MARKETS.forEach(m => g[m] = []);
+        markets.forEach((m: string) => g[m] = []);
+        // Also catch customers in deleted/unknown markets under "Other"
+        g['Other'] = [];
+        
         customers.forEach((c: Customer) => {
-            if (!g[c.market]) g[c.market] = [];
-            g[c.market].push(c);
+            if (g[c.market]) {
+                g[c.market].push(c);
+            } else {
+                g['Other'].push(c);
+            }
         });
         return g;
-    }, [customers]);
+    }, [customers, markets]);
 
     return (
         <div className="flex flex-col gap-4">
             {Object.keys(grouped).map(market => {
                 const list = grouped[market];
-                if (list.length === 0) return null;
+                if (list.length === 0 && market === 'Other') return null; // Hide empty Other
+                if (list.length === 0) return null; // Hide empty markets in list view to reduce clutter
                 
                 return (
                     <div key={market} className="bg-neutral-900 rounded-xl border border-neutral-800 overflow-hidden">
@@ -1230,11 +1437,17 @@ const MarketGroupedList = ({ customers, onDeleteCustomer, onDeleteMarket }: any)
                     </div>
                 )
             })}
+            
+            {customers.length === 0 && (
+                <div className="text-center text-neutral-500 py-10">
+                    <p className="text-sm font-bold">No customers found.</p>
+                </div>
+            )}
         </div>
     )
 }
 
-const AddCustomerForm = ({ onAdd, existingCustomers, onSuccess }: any) => {
+const AddCustomerForm = ({ onAdd, existingCustomers, markets, onSuccess, onQuickAddMarket }: any) => {
     // Auto suggest serial logic (Fill Gaps)
     const suggestedSerial = useMemo(() => {
         const existingInts = new Set(existingCustomers.map((c: Customer) => parseInt(c.serialNo)).filter((n: number) => !isNaN(n)));
@@ -1246,12 +1459,17 @@ const AddCustomerForm = ({ onAdd, existingCustomers, onSuccess }: any) => {
     const [serial, setSerial] = useState(suggestedSerial);
     const [name, setName] = useState('');
     const [mobile, setMobile] = useState('');
-    const [market, setMarket] = useState(MARKETS[0]);
+    const [market, setMarket] = useState(markets[0] || 'Daily');
     
     // Update serial when suggestion changes (e.g. after add)
     useEffect(() => {
         setSerial(suggestedSerial);
     }, [suggestedSerial]);
+
+    // Ensure market valid
+    useEffect(() => {
+        if (!markets.includes(market) && markets.length > 0) setMarket(markets[0]);
+    }, [markets]);
 
     const handleSubmit = () => {
         if (!serial || !name) {
@@ -1270,6 +1488,16 @@ const AddCustomerForm = ({ onAdd, existingCustomers, onSuccess }: any) => {
         setName('');
         setMobile('');
         onSuccess();
+    };
+
+    const handleQuickAddMarket = () => {
+        const newM = window.prompt("Enter new Market Name:");
+        if (newM && onQuickAddMarket) {
+            onQuickAddMarket(newM);
+            // Optionally select it immediately if added successfully
+            // But we need to wait for parent state update. 
+            // For now, user will see it appear in grid.
+        }
     };
 
     const isAutoFilled = serial === suggestedSerial;
@@ -1308,7 +1536,7 @@ const AddCustomerForm = ({ onAdd, existingCustomers, onSuccess }: any) => {
 
                 <label className="text-neutral-500 text-xs font-bold uppercase mb-1 block">Market</label>
                 <div className="grid grid-cols-2 gap-2 mb-4">
-                    {MARKETS.map(m => (
+                    {markets.map((m: string) => (
                         <button 
                             key={m}
                             onClick={() => setMarket(m)}
@@ -1317,6 +1545,12 @@ const AddCustomerForm = ({ onAdd, existingCustomers, onSuccess }: any) => {
                             {m}
                         </button>
                     ))}
+                    <button 
+                        onClick={handleQuickAddMarket}
+                        className="p-3 rounded-lg text-sm font-bold border border-dashed border-neutral-600 text-neutral-400 hover:text-white hover:border-white transition-colors flex items-center justify-center gap-1"
+                    >
+                        <Plus size={16}/> New
+                    </button>
                 </div>
 
                 <button onClick={handleSubmit} className="w-full bg-white text-black font-black py-4 rounded-xl text-lg uppercase shadow-lg active:scale-95 transition-transform">
